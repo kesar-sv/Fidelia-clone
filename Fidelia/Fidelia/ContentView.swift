@@ -104,8 +104,12 @@ struct ContentView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(white: 0.12), lineWidth: 1))
                 .allowsHitTesting(true)
                 
-                // НИЖНЯЯ ПАНЕЛЬ: Аналоговая ручка и Кнопки
-                HStack(spacing: 45) {
+                // НИЖНЯЯ ПАНЕЛЬ: VU Meter, ручка громкости и кнопки
+                HStack(spacing: 30) {
+                    // ПРЕМИАЛЬНЫЙ VU METER В СТИЛЕ FIDELIA
+                    VUMeterView(vuLevel: audioPlayer.vuMeterLevel)
+                        .frame(width: 140, height: 90)
+                    
                     // КРУГЛАЯ РУЧКА ГРОМКОСТИ
                     ZStack {
                         Circle()
@@ -132,7 +136,7 @@ struct ContentView: View {
                     .allowsHitTesting(true)
                     
                     // КНОПКИ ЗАГРУЗКИ И ИГРЫ
-                    HStack(spacing: 12) {
+                    VStack(spacing: 8) {
                         Button("LOAD FILE") {
                             let panel = NSOpenPanel()
                             panel.allowedContentTypes = [.audio, .mp3, .wav, UTType(filenameExtension: "flac")!].compactMap { $0 }
@@ -143,18 +147,258 @@ struct ContentView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(Color(white: 0.2))
                         
-                        Button(audioPlayer.isPlaying ? "PAUSE" : "PLAY") {
-                            audioPlayer.togglePlayPause()
+                        // КРУГЛАЯ СТИЛЬНАЯ КНОПКА ПЛЕЕРА FIDELIA
+                        Button(action: { audioPlayer.togglePlayPause() }) {
+                            ZStack {
+                                // Градиентный фон с плавным переходом цвета
+                                Circle()
+                                    .fill(LinearGradient(
+                                        gradient: Gradient(colors: audioPlayer.isPlaying ? 
+                                            [Color.green, Color.green.opacity(0.8), Color.cyan] : 
+                                            [Color(white: 0.3), Color(white: 0.2), Color(white: 0.25)]),
+                                        startPoint: .topLeading, endPoint: .bottomTrailing
+                                    ))
+                                    .frame(width: 60, height: 60)
+                                    .shadow(color: audioPlayer.isPlaying ? 
+                                        .green.opacity(0.6) : .black.opacity(0.4), 
+                                        radius: 8, x: 0, y: 4)
+                                
+                                // Внутренняя градиентная обводка
+                                Circle()
+                                    .stroke(LinearGradient(
+                                        gradient: Gradient(colors: [Color.white.opacity(0.4), Color.clear]),
+                                        startPoint: .topLeading, endPoint: .bottomTrailing
+                                    ), lineWidth: 1.5)
+                                    .frame(width: 60, height: 60)
+                                
+                                // Крупная системная иконка
+                                Image(systemName: audioPlayer.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 22, weight: .bold))
+                                    .foregroundStyle(LinearGradient(
+                                        gradient: Gradient(colors: [Color.white, Color.white.opacity(0.9)]),
+                                        startPoint: .top, endPoint: .bottom
+                                    ))
+                                    .shadow(color: .black.opacity(0.3), radius: 2, x: 0, y: 1)
+                                    .offset(x: audioPlayer.isPlaying ? 0 : 2)
+                            }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(audioPlayer.isPlaying ? .green : .orange)
+                        .buttonStyle(.plain)
+                        .animation(.easeInOut(duration: 0.3), value: audioPlayer.isPlaying)
+                        .allowsHitTesting(true)
                     }
-                    .allowsHitTesting(true)
                 }
+                .allowsHitTesting(true)
             }
             .padding(16)
         }
-        .frame(width: 450, height: 260)
+        .frame(width: 520, height: 280) // Увеличил размер для премиального VU Meter
+    }
+}
+
+// ПРЕМИАЛЬНЫЙ VU METER В СТИЛЕ АНАЛОГОВОЙ АППАРАТУРЫ FIDELIA
+struct VUMeterView: View {
+    let vuLevel: Float // 0.0 - 1.0
+    
+    var body: some View {
+        ZStack {
+            // ЗАДНИЙ ФОН: Темная подложка с винтажной подсветкой
+            RoundedRectangle(cornerRadius: 10)
+                .fill(LinearGradient(
+                    gradient: Gradient(colors: [
+                        Color(white: 0.08),
+                        Color(white: 0.04),
+                        Color(white: 0.06)
+                    ]),
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(
+                            LinearGradient(
+                                gradient: Gradient(colors: [
+                                    Color.yellow.opacity(0.1),
+                                    Color.orange.opacity(0.05),
+                                    Color.clear
+                                ]),
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 2
+                        )
+                )
+                .shadow(color: .black.opacity(0.8), radius: 8, x: 0, y: 4)
+                .shadow(color: .yellow.opacity(0.15), radius: 10, x: 0, y: 0)
+            
+            // ШКАЛА VU METER
+            VUMeterScaleView()
+            
+            // СТРЕЛКА ИНДИКАТОРА
+            VUMeterNeedleView(vuLevel: vuLevel)
+        }
+    }
+}
+
+// ШКАЛА VU METER С ДЕЛЕНИЯМИ И ЦИФРАМИ
+struct VUMeterScaleView: View {
+    var body: some View {
+        ZStack {
+            // ОСНОВНАЯ ДУГА ШКАЛЫ
+            ArcShape(startAngle: .degrees(150), endAngle: .degrees(30))
+                .stroke(Color(white: 0.3), lineWidth: 2)
+                .frame(width: 110, height: 60)
+            
+            // ДЕЛЕНИЯ ШКАЛЫ
+            ForEach(0..<11) { i in
+                let angle = 150.0 - Double(i) * 12.0
+                let tickLength: CGFloat = i % 2 == 0 ? 10 : 6
+                let isRedZone = i >= 8 // Деления после 0 дБ (красная зона)
+                
+                TickMark(angle: angle, length: tickLength)
+                    .stroke(isRedZone ? Color.red.opacity(0.7) : Color(white: 0.4), lineWidth: isRedZone ? 1.2 : 0.8)
+                    .frame(width: 110, height: 60)
+            }
+            
+            // ЦИФРЫ УРОВНЕЙ ДЕЦИБЕЛ
+            Group {
+                Text("-20")
+                    .font(.system(size: 7, design: .monospaced))
+                    .foregroundColor(.gray.opacity(0.7))
+                    .offset(x: -42, y: 18)
+                
+                Text("-10")
+                    .font(.system(size: 7, design: .monospaced))
+                    .foregroundColor(.gray.opacity(0.7))
+                    .offset(x: -22, y: 8)
+                
+                Text("-5")
+                    .font(.system(size: 7, design: .monospaced))
+                    .foregroundColor(.gray.opacity(0.7))
+                    .offset(x: -10, y: -2)
+                
+                Text("0")
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.9))
+                    .offset(y: -12)
+                
+                Text("+3")
+                    .font(.system(size: 7, design: .monospaced))
+                    .foregroundColor(.red.opacity(0.8))
+                    .offset(x: 10, y: -2)
+                
+                Text("+5")
+                    .font(.system(size: 7, design: .monospaced))
+                    .foregroundColor(.red.opacity(0.8))
+                    .offset(x: 22, y: 8)
+            }
+            .shadow(color: .black.opacity(0.5), radius: 1, x: 0, y: 1)
+        }
+    }
+}
+
+// СТРЕЛКА VU METER С МЕТАЛЛИЧЕСКИМ ЭФФЕКТОМ
+struct VUMeterNeedleView: View {
+    let vuLevel: Float // 0.0 - 1.0
+    
+    // Вычисляемый угол стрелки: от -60° (левый край) до +60° (правый край)
+    private var needleAngle: Double {
+        -60 + Double(vuLevel) * 120.0
+    }
+    
+    var body: some View {
+        ZStack {
+            // ТЕЛО СТРЕЛКИ (длинная тонкая часть)
+            Capsule()
+                .fill(LinearGradient(
+                    gradient: Gradient(colors: [
+                        Color.orange,
+                        Color.yellow,
+                        Color.orange.opacity(0.8)
+                    ]),
+                    startPoint: .top,
+                    endPoint: .bottom
+                ))
+                .frame(width: 50, height: 2)
+                .offset(x: 25) // Смещение от центра вращения
+                .rotationEffect(.degrees(needleAngle))
+                .shadow(color: .orange.opacity(0.6), radius: 2, x: 0, y: 1)
+            
+            // МЕТАЛЛИЧЕСКАЯ КАПСУЛА В ЦЕНТРЕ ВРАЩЕНИЯ
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(
+                        gradient: Gradient(colors: [
+                            Color(white: 0.9),
+                            Color(white: 0.6),
+                            Color(white: 0.8)
+                        ]),
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ))
+                    .frame(width: 12, height: 12)
+                    .shadow(color: .black.opacity(0.5), radius: 3, x: 1, y: 2)
+                
+                Circle()
+                    .stroke(Color(white: 0.3), lineWidth: 1)
+                    .frame(width: 12, height: 12)
+                
+                // БЛЕСТЯЩАЯ ТОЧКА В ЦЕНТРЕ
+                Circle()
+                    .fill(Color.white.opacity(0.9))
+                    .frame(width: 3, height: 3)
+                    .shadow(color: .white.opacity(0.8), radius: 2, x: 0, y: 0)
+            }
+        }
+        .animation(.easeInOut(duration: 0.1), value: vuLevel)
+    }
+}
+
+// ВСПОМОГАТЕЛЬНЫЕ СТРУКТУРЫ ДЛЯ VU METER
+
+// Полукруглая дуга для шкалы
+struct ArcShape: Shape {
+    let startAngle: Angle
+    let endAngle: Angle
+    
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let radius = min(rect.width, rect.height) / 2
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        
+        path.addArc(center: center, radius: radius, 
+                   startAngle: startAngle, endAngle: endAngle, 
+                   clockwise: false)
+        
+        return path
+    }
+}
+
+// Деления шкалы
+struct TickMark: Shape {
+    let angle: Double
+    let length: CGFloat
+    
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let radius = min(rect.width, rect.height) / 2
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        
+        let startAngle = Angle(degrees: angle)
+        let endPoint = CGPoint(
+            x: center.x + radius * cos(CGFloat(startAngle.radians)),
+            y: center.y + radius * sin(CGFloat(startAngle.radians))
+        )
+        
+        let innerRadius = radius - length
+        let startPoint = CGPoint(
+            x: center.x + innerRadius * cos(CGFloat(startAngle.radians)),
+            y: center.y + innerRadius * sin(CGFloat(startAngle.radians))
+        )
+        
+        path.move(to: startPoint)
+        path.addLine(to: endPoint)
+        
+        return path
     }
 }
 
@@ -171,4 +415,3 @@ class CustomDragNSView: NSView {
         window?.performDrag(with: event)
     }
 }
-

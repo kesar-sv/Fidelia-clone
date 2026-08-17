@@ -13,18 +13,21 @@ class AudioPlayerEngine: ObservableObject {
     @Published var currentVolume: Float = 0.8
     @Published var currentTime: TimeInterval = 0
     @Published var duration: TimeInterval = 0
+    @Published var vuMeterLevel: Float = 0.0 // Уровень для VU Meter (0.0 - 1.0)
     
     // Массив для горизонтального спектрографа (60 точек трека)
     @Published var waveformPoints: [Float] = Array(repeating: 0.1, count: 60)
     
     private var audioFile: AVAudioFile?
     private var timer: Timer?
+    private var vuTimer: Timer?
     private var sampleRate: Double = 44100
     private var startingFrame: AVAudioFramePosition = 0
     
     init() {
         setupAudioGraph()
         startPlaybackTimer()
+        startVUMeterTimer()
     }
     
     private func setupAudioGraph() {
@@ -37,10 +40,53 @@ class AudioPlayerEngine: ObservableObject {
         
         playerNode.volume = currentVolume
         
+        // Устанавливаем тап на выходе для измерения уровня
+        audioEngine.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            self?.processAudioBuffer(buffer)
+        }
+        
         do {
             try audioEngine.start()
         } catch {
             print("Ошибка запуска аудио-движка: \(error.localizedDescription)")
+        }
+    }
+    
+    // Обработка аудио-буфера для измерения уровня
+    private func processAudioBuffer(_ buffer: AVAudioPCMBuffer) {
+        guard let channelData = buffer.floatChannelData else { return }
+        
+        let frameLength = Int(buffer.frameLength)
+        let samples = channelData[0] // Читаем первый канал
+        
+        var maxAmplitude: Float = 0.0
+        for sampleIndex in 0..<frameLength {
+            let amplitude = abs(samples[sampleIndex])
+            if amplitude > maxAmplitude {
+                maxAmplitude = amplitude
+            }
+        }
+        
+        // Плавное обновление уровня VU Meter
+        DispatchQueue.main.async {
+            if self.isPlaying {
+                // Плавный подъем уровня при воспроизведении
+                self.vuMeterLevel = min(1.0, maxAmplitude * 2.0) // Усиливаем для лучшей видимости
+            }
+        }
+    }
+    
+    // Таймер для плавного падения VU Meter при паузе
+    private func startVUMeterTimer() {
+        vuTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            
+            DispatchQueue.main.async {
+                if !self.isPlaying && self.vuMeterLevel > 0 {
+                    // Плавное падение уровня при паузе
+                    self.vuMeterLevel = max(0.0, self.vuMeterLevel - 0.05)
+                }
+            }
         }
     }
     
@@ -166,5 +212,10 @@ class AudioPlayerEngine: ObservableObject {
         playerNode.volume = volume
         currentVolume = volume
     }
+    
+    deinit {
+        audioEngine.mainMixerNode.removeTap(onBus: 0)
+        timer?.invalidate()
+        vuTimer?.invalidate()
+    }
 }
-
